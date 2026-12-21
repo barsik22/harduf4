@@ -409,6 +409,7 @@
       <div class="hero-text">
         <span class="kicker">🌸 ברוכים הבאים</span>
         <span class="kicker test-badge" id="testBadge" hidden>🧪 סביבת בדיקה</span>
+        <span class="kicker test-badge" id="adminBadge" hidden>🔑 מצב מנהל – ללא מגבלת 7 ימים</span>
         <h1>הרדוף 4</h1>
         <p>הזמנת חדר דיירים</p>
         <p class="lead">בחרו יום פנוי ושעות – וההזמנה נרשמת מיד ביומן.</p>
@@ -533,7 +534,22 @@
     </section>
 
     <p class="foot" id="foot"></p>
+    <p class="foot" id="adminFoot"><a href="#" id="adminLink">כניסת מנהל</a></p>
   </main>
+
+  <dialog class="dlg" id="adminDlg" aria-labelledby="adminTitle">
+    <form class="dlg-body" id="adminForm" novalidate>
+      <h2 id="adminTitle"><span class="chip c2">🔑</span>כניסת מנהל</h2>
+      <p class="note">מנהל יכול להזמין את החדר גם פחות מ-7 ימים מראש.</p>
+      <label for="adminCode">קוד מנהל</label>
+      <input id="adminCode" type="password" autocomplete="current-password" dir="ltr" maxlength="60">
+      <div class="msg err" id="adminMsg" role="status" aria-live="polite" hidden></div>
+      <div class="dlg-actions">
+        <button type="submit" class="submit" id="adminOk">כניסה</button>
+        <button type="button" class="ghost" id="adminCancel">ביטול</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="dlg" id="termsDlg" aria-labelledby="termsTitle">
     <div class="dlg-body">
@@ -622,6 +638,9 @@
       get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
       set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
     };
+    // קוד המנהל נשמר במכשיר ונבדק בשרת בכל פעולה. מפתח נפרד לבדיקות ולייצור (אותו דומיין)
+    const ADMIN_KEY = 'adminCode:' + API_URL.slice(-20);
+    let adminCode = store.get(ADMIN_KEY);
     function normPhone(raw) {
       let p = String(raw).replace(/[\s\-().]/g, '');
       if (p.startsWith('+972')) p = '0' + p.slice(4);
@@ -650,7 +669,7 @@
       const s = parseInt($('start').value, 10), e = parseInt($('end').value, 10);
       if (isNaN(s) || isNaN(e)) return;
       const est = estimate(e - s, $('cleaning').checked);
-      box.append(`💰 ${payLine(est.total)}`);
+      box.append(`💰 ${payLine(est.total, $('date').value)}`);
       if (isSpecialDay($('date').value)) {
         const note = document.createElement('div');
         note.className = 'special-note';
@@ -658,7 +677,8 @@
         box.append(note);
       }
     }
-    const payLine = (total) => `תשלום של ${nis(total)} על החדר יבוצע עד שבוע מראש.`;
+    const payLine = (total, ds) => `תשלום של ${nis(total)} על החדר יבוצע ` +
+      (ds < addDays(S.cfg.today, S.cfg.minDaysAhead) ? 'לפני האירוע.' : 'עד שבוע מראש.');
     /** שישי, שבת או חג – כמו isSpecialDay_ בשרת. */
     function isSpecialDay(ds) {
       if (!ds) return false;
@@ -673,8 +693,12 @@
     function closeDlg(d) { if (d.close) d.close(); else d.removeAttribute('open'); }
 
     // ---------- טעינה ----------
-    api('getAppConfig').then(async (cfg) => {
+    api('getAppConfig', adminCode).then(async (cfg) => {
       S.cfg = cfg;
+      // הקוד הוחלף בשרת – שוכחים אותו
+      if (adminCode && !cfg.admin) { adminCode = ''; store.set(ADMIN_KEY, ''); }
+      $('adminBadge').hidden = !cfg.admin;
+      $('adminLink').textContent = cfg.admin ? 'יציאה ממצב מנהל' : 'כניסת מנהל';
       const room = $('room');
       cfg.rooms.forEach((r) => room.add(new Option(r.name, r.id)));
       const lastRoom = store.get('room');
@@ -763,7 +787,7 @@
       renderCalendar();
       if (S.months[key]) return;
       try {
-        const r = await api('getMonth', $('room').value, ym);
+        const r = await api('getMonth', $('room').value, ym, adminCode);
         if (!r.ok) throw new Error(r.message);
         S.months[key] = r;
         if (my === S.mseq) renderCalendar();
@@ -824,7 +848,7 @@
       S.busyLoading = true;
       updateSubmit();
       try {
-        const r = await api('getBookings', $('room').value, date);
+        const r = await api('getBookings', $('room').value, date, adminCode);
         if (my !== S.seq) return;
         if (!r.ok) throw new Error(r.message);
         S.busy = r.busy;
@@ -1042,7 +1066,7 @@
       $('cancelTerms').disabled = true;
       let r;
       try {
-        r = await api('bookRoom', Object.assign(f, { termsAccepted: true, declarationAccepted: true }));
+        r = await api('bookRoom', Object.assign(f, { termsAccepted: true, declarationAccepted: true, adminCode }));
       } catch (e) {
         r = { ok: false, message: 'אירעה שגיאה בשמירת ההזמנה. נסו שוב.' };
       }
@@ -1072,7 +1096,7 @@
         $('contactPhone').href = 'tel:' + String(ct.phone || '').replace(/[^\d+]/g, '');
         $('confirmNote').hidden = !S.cfg.confirmNote;
         const pr = r.price || { total: 0, lines: [] };
-        $('payTotal').textContent = payLine(pr.total);
+        $('payTotal').textContent = r.payLine || payLine(pr.total, f.date);
         $('payLines').innerHTML = '';
         pr.lines.forEach((l) => $('payLines').append(el('li', null, l)));
         if (r.specialNote) $('payLines').append(el('li', 'special-note', '📜 ' + r.specialNote));
@@ -1084,6 +1108,32 @@
       delete S.months[monthKey()];
       loadMonth(S.viewYm);
       loadDay();
+    });
+
+    // ---------- מנהל ----------
+    $('adminLink').addEventListener('click', (e) => {
+      e.preventDefault();
+      if (adminCode) { store.set(ADMIN_KEY, ''); location.reload(); return; }
+      $('adminCode').value = '';
+      $('adminMsg').hidden = true;
+      openDlg($('adminDlg'));
+    });
+    $('adminCancel').addEventListener('click', () => closeDlg($('adminDlg')));
+    $('adminForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = $('adminCode').value.trim();
+      if (!code) return;
+      const fail = (t) => { $('adminMsg').textContent = t; $('adminMsg').hidden = false; };
+      $('adminMsg').hidden = true;
+      $('adminOk').disabled = true;
+      try {
+        const cfg = await api('getAppConfig', code);
+        if (cfg.admin) { store.set(ADMIN_KEY, code); location.reload(); return; }
+        fail('הקוד שגוי.');
+      } catch (err) {
+        fail('הבדיקה נכשלה. נסו שוב.');
+      }
+      $('adminOk').disabled = false;
     });
 
     // ---------- ניווט ----------
