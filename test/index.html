@@ -403,11 +403,15 @@
     .cancel-note a { color: var(--err); font-weight: 700; }
 
     /* פאנל מנהל: אזהרות וחסימות */
-    .flags { list-style: none; margin: 16px 0 0; padding: 0; }
-    .flags li { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+    .admin-open { margin: 0 0 14px; }
+    .flags { list-style: none; margin: 10px 0 0; padding: 0; }
+    .flags li.editing { background: var(--chip2); border-radius: 12px; padding: 10px; }
+    .flag-form { margin-top: 6px; padding-top: 16px; border-top: 2px solid var(--border); }
+    .flags-close { margin-top: 8px; }
+    .flags li { display: flex; gap: 6px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
     .flags .info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .flags .info small { display: block; color: var(--muted); }
-    .flags .ghost { flex: none; width: auto; min-height: 40px; padding: 0 14px; }
+    .flags .ghost { flex: none; width: auto; min-height: 44px; padding: 0 12px; }
     .flags .empty { color: var(--muted); }
     #flagText { margin: 0 0 14px; }
   </style>
@@ -426,30 +430,7 @@
       <img class="logo" src="https://barsik22.github.io/harduf4/logo.png" alt="ועד בית הרדוף 4" width="128" height="128">
     </header>
 
-    <section class="card" id="flagsPanel" hidden>
-      <h2><span class="chip c2">🔑</span>ניהול: אזהרות וחסימות</h2>
-      <form id="flagForm" novalidate>
-        <div class="row">
-          <div class="apt">
-            <label for="flagApt">מספר דירה</label>
-            <input id="flagApt" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off">
-          </div>
-          <div>
-            <label for="flagType">פעולה</label>
-            <select id="flagType">
-              <option value="warn">אזהרה (אפשר להזמין)</option>
-              <option value="block">חסימה קבועה מהזמנה</option>
-            </select>
-          </div>
-        </div>
-        <label for="flagReason">סיבה <span class="opt" id="flagReasonOpt" hidden>(לא חובה)</span></label>
-        <input id="flagReason" maxlength="200" autocomplete="off" placeholder="לדוגמה: החדר הוחזר מלוכלך">
-        <p class="note">הסיבה תוצג לדייר בלחיצה על "להזמנת החדר". לכל דירה רישום אחד – הוספה נוספת מחליפה את הקיים.</p>
-        <button type="submit" class="submit" id="flagSave">שמירה</button>
-        <div class="msg err" id="flagMsg" role="status" aria-live="polite" hidden></div>
-      </form>
-      <ul class="flags" id="flagList"><li class="empty">טוען…</li></ul>
-    </section>
+    <button type="button" class="submit admin-open" id="flagsOpen" hidden>🔑 ניהול אזהרות וחסימות</button>
 
     <section class="card">
       <h2><span class="chip c2">📋</span>איך מזמינים?</h2>
@@ -586,6 +567,39 @@
     </form>
   </dialog>
 
+  <dialog class="dlg" id="flagsPanel" aria-labelledby="flagsTitle">
+    <div class="dlg-body">
+      <h2 id="flagsTitle"><span class="chip c2">🔑</span>אזהרות וחסימות</h2>
+      <p class="note" id="flagsSummary"></p>
+      <ul class="flags" id="flagList"><li class="empty">טוען…</li></ul>
+      <form class="flag-form" id="flagForm" novalidate>
+        <h2 id="flagFormTitle">הוספת דירה</h2>
+        <div class="row">
+          <div class="apt">
+            <label for="flagApt">מספר דירה</label>
+            <input id="flagApt" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off">
+          </div>
+          <div>
+            <label for="flagType">פעולה</label>
+            <select id="flagType">
+              <option value="warn">אזהרה (אפשר להזמין)</option>
+              <option value="block">חסימה קבועה מהזמנה</option>
+            </select>
+          </div>
+        </div>
+        <label for="flagReason">סיבה <span class="opt" id="flagReasonOpt" hidden>(לא חובה)</span></label>
+        <input id="flagReason" maxlength="200" autocomplete="off" placeholder="לדוגמה: החדר הוחזר מלוכלך">
+        <p class="note">הסיבה תוצג לדייר בלחיצה על "להזמנת החדר".</p>
+        <div class="msg err" id="flagMsg" role="status" aria-live="polite" hidden></div>
+        <div class="dlg-actions">
+          <button type="submit" class="submit" id="flagSave">הוספה</button>
+          <button type="button" class="ghost" id="flagEditCancel" hidden>ביטול העריכה</button>
+        </div>
+      </form>
+      <button type="button" class="ghost flags-close" id="flagsClose">סגירה</button>
+    </div>
+  </dialog>
+
   <dialog class="dlg" id="flagDlg" aria-labelledby="flagTitle" aria-describedby="flagText">
     <div class="dlg-body">
       <h2 id="flagTitle"></h2>
@@ -616,7 +630,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const S = {
-      cfg: null, busy: [], minStart: 0, closed: false, busyLoading: false, checking: false,
+      cfg: null, busy: [], minStart: 0, closed: false, busyLoading: false, checking: false, flags: [], editApt: '',
       seq: 0, mseq: 0, months: {}, viewYm: '', saving: false,
     };
     const BOOKABLE = new Set(['free', 'partial']);
@@ -757,7 +771,7 @@
       $('phone').value = store.get('phone');
       $('email').value = store.get('email');
       $('emailOpt').hidden = !!cfg.emailRequired;
-      if (cfg.admin) { $('flagsPanel').hidden = false; runFlags('getApartmentFlags'); }
+      if (cfg.admin) { $('flagsOpen').hidden = false; runFlags('getApartmentFlags'); }
       $('priceNote').textContent = `💰 שעה אחת: ${nis(cfg.pricing.ONE_HOUR)} · יותר משעה: ${nis(cfg.pricing.BASE)}`;
       const cleanFee = nis(cfg.pricing.CLEANING);
       $('cleaningLabel').textContent = `אני רוצה ניקיון על ידי המנקה (תוספת ${cleanFee})`;
@@ -1234,33 +1248,63 @@
     }
 
     function renderFlags(flags) {
+      S.flags = flags;
+      const blocks = flags.filter((x) => x.type === 'block').length;
+      $('flagsOpen').textContent = '🔑 ניהול אזהרות וחסימות' + (flags.length ? ` (${flags.length})` : '');
+      $('flagsSummary').textContent = `⚠️ אזהרות: ${flags.length - blocks} · ⛔ חסימות: ${blocks}`;
       const ul = $('flagList');
       ul.innerHTML = '';
       if (!flags.length) ul.append(el('li', 'empty', 'אין אזהרות או חסימות.'));
       flags.forEach((x) => {
-        const li = el('li'), info = el('div', 'info'), kind = x.type === 'block' ? '⛔ חסימה' : '⚠️ אזהרה';
-        info.append(el('b', null, `דירה ${x.apartment} · ${kind}`));
-        if (x.reason) info.append(el('div', null, x.reason));
-        info.append(el('small', null, x.date.split('-').reverse().join('/')));
-        const del = el('button', 'ghost', 'הסרה');
-        del.type = 'button';
-        del.setAttribute('aria-label', `הסרת ה${x.type === 'block' ? 'חסימה' : 'אזהרה'} לדירה ${x.apartment}`);
-        del.addEventListener('click', () => {
-          if (confirm(`להסיר את הרישום של דירה ${x.apartment}?`)) runFlags('removeApartmentFlag', x.apartment);
-        });
-        li.append(info, del);
+        const li = el('li', x.apartment === S.editApt ? 'editing' : ''), info = el('div', 'info');
+        info.append(el('b', null, `דירה ${x.apartment} · ${x.type === 'block' ? '⛔ חסימה' : '⚠️ אזהרה'}`));
+        info.append(el('div', null, x.reason || 'ללא סיבה'));
+        info.append(el('small', null, 'עודכן: ' + x.date.split('-').reverse().join('/')));
+        const btn = (text, onClick) => {
+          const b = el('button', 'ghost', text);
+          b.type = 'button';
+          b.setAttribute('aria-label', `${text} – דירה ${x.apartment}`);
+          b.addEventListener('click', onClick);
+          return b;
+        };
+        li.append(info, btn('עריכה', () => editFlag(x)), btn('הסרה', async () => {
+          if (!confirm(`להסיר את הרישום של דירה ${x.apartment}?`)) return;
+          if (await runFlags('removeApartmentFlag', x.apartment) && S.editApt === x.apartment) editFlag(null);
+        }));
         ul.append(li);
       });
     }
 
+    /** ממלא את הטופס ברישום קיים לעריכה; null = חזרה למצב הוספה. */
+    function editFlag(x) {
+      S.editApt = x ? x.apartment : '';
+      $('flagForm').reset();
+      if (x) { $('flagApt').value = x.apartment; $('flagType').value = x.type; $('flagReason').value = x.reason; }
+      $('flagApt').disabled = !!x;
+      $('flagReasonOpt').hidden = $('flagType').value !== 'block';
+      $('flagFormTitle').textContent = x ? `עריכת דירה ${x.apartment}` : 'הוספת דירה';
+      $('flagSave').textContent = x ? 'שמירת השינויים' : 'הוספה';
+      $('flagEditCancel').hidden = !x;
+      $('flagMsg').hidden = true;
+      renderFlags(S.flags);
+      if (x) { $('flagForm').scrollIntoView({ block: 'nearest' }); $('flagReason').focus(); }
+    }
+
+    $('flagsOpen').addEventListener('click', () => {
+      editFlag(null);
+      openDlg($('flagsPanel'));
+      runFlags('getApartmentFlags'); // רשימה עדכנית, גם אם מנהל אחר שינה אותה
+    });
+    $('flagsClose').addEventListener('click', () => closeDlg($('flagsPanel')));
+    $('flagEditCancel').addEventListener('click', () => editFlag(null));
     $('flagType').addEventListener('change', () => { $('flagReasonOpt').hidden = $('flagType').value !== 'block'; });
     $('flagForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const flag = { apartment: $('flagApt').value, type: $('flagType').value, reason: $('flagReason').value };
-      if (await runFlags('setApartmentFlag', flag)) {
-        $('flagForm').reset(); // חוזר ל"אזהרה", כדי שלא לחסום בטעות את הדירה הבאה
-        $('flagReasonOpt').hidden = true;
-      }
+      const apt = normApartment(flag.apartment);
+      if (!S.editApt && S.flags.some((x) => x.apartment === apt) &&
+          !confirm(`לדירה ${apt} כבר יש רישום. להחליף אותו?`)) return;
+      if (await runFlags('setApartmentFlag', flag)) editFlag(null);
     });
 
     // ---------- ניווט ----------
