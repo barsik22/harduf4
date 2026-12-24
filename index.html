@@ -401,6 +401,19 @@
     .confirm-note .who { display: block; font-weight: 500; margin-top: 4px; }
     .confirm-note a { color: inherit; font-weight: 700; }
     .cancel-note a { color: var(--err); font-weight: 700; }
+
+    /* פאנל מנהל: אזהרות וחסימות */
+    .admin-open { margin: 0 0 14px; }
+    .flags { list-style: none; margin: 10px 0 0; padding: 0; }
+    .flags li.editing { background: var(--chip2); border-radius: 12px; padding: 10px; }
+    .flag-form { margin-top: 6px; padding-top: 16px; border-top: 2px solid var(--border); }
+    .flags-close { margin-top: 8px; }
+    .flags li { display: flex; gap: 6px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+    .flags .info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .flags .info small { display: block; color: var(--muted); }
+    .flags .ghost { flex: none; width: auto; min-height: 44px; padding: 0 12px; }
+    .flags .empty { color: var(--muted); }
+    #flagText { margin: 0 0 14px; }
   </style>
 </head>
 <body>
@@ -416,6 +429,8 @@
       </div>
       <img class="logo" src="https://barsik22.github.io/harduf4/logo.png" alt="ועד בית הרדוף 4" width="128" height="128">
     </header>
+
+    <button type="button" class="submit admin-open" id="flagsOpen" hidden>🔑 ניהול אזהרות וחסימות</button>
 
     <section class="card">
       <h2><span class="chip c2">📋</span>איך מזמינים?</h2>
@@ -470,6 +485,7 @@
           <select id="end" disabled></select>
         </div>
       </div>
+      <p class="note" id="priceNote"></p>
       <p class="note" id="musicNote"></p>
       <div class="price-est" id="priceEst" aria-live="polite"></div>
 
@@ -540,15 +556,59 @@
   <dialog class="dlg" id="adminDlg" aria-labelledby="adminTitle">
     <form class="dlg-body" id="adminForm" novalidate>
       <h2 id="adminTitle"><span class="chip c2">🔑</span>כניסת מנהל</h2>
-      <p class="note">מנהל יכול להזמין את החדר גם פחות מ-7 ימים מראש.</p>
+      <p class="note">מנהל יכול להזמין את החדר גם פחות מ-7 ימים מראש, ולנהל אזהרות וחסימות לדירות.</p>
       <label for="adminCode">קוד מנהל</label>
-      <input id="adminCode" type="password" autocomplete="current-password" dir="ltr" maxlength="60">
+      <input id="adminCode" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" dir="ltr" maxlength="60">
       <div class="msg err" id="adminMsg" role="status" aria-live="polite" hidden></div>
       <div class="dlg-actions">
         <button type="submit" class="submit" id="adminOk">כניסה</button>
         <button type="button" class="ghost" id="adminCancel">ביטול</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="dlg" id="flagsPanel" aria-labelledby="flagsTitle">
+    <div class="dlg-body">
+      <h2 id="flagsTitle"><span class="chip c2">🔑</span>אזהרות וחסימות</h2>
+      <p class="note" id="flagsSummary"></p>
+      <ul class="flags" id="flagList"><li class="empty">טוען…</li></ul>
+      <form class="flag-form" id="flagForm" novalidate>
+        <h2 id="flagFormTitle">הוספת דירה</h2>
+        <div class="row">
+          <div class="apt">
+            <label for="flagApt">מספר דירה</label>
+            <input id="flagApt" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off">
+          </div>
+          <div>
+            <label for="flagType">פעולה</label>
+            <select id="flagType">
+              <option value="warn">אזהרה (אפשר להזמין)</option>
+              <option value="block">חסימה קבועה מהזמנה</option>
+            </select>
+          </div>
+        </div>
+        <label for="flagReason">סיבה <span class="opt" id="flagReasonOpt" hidden>(לא חובה)</span></label>
+        <input id="flagReason" maxlength="200" autocomplete="off" placeholder="לדוגמה: החדר הוחזר מלוכלך">
+        <p class="note">הסיבה תוצג לדייר בלחיצה על "להזמנת החדר".</p>
+        <div class="msg err" id="flagMsg" role="status" aria-live="polite" hidden></div>
+        <div class="dlg-actions">
+          <button type="submit" class="submit" id="flagSave">הוספה</button>
+          <button type="button" class="ghost" id="flagEditCancel" hidden>ביטול העריכה</button>
+        </div>
+      </form>
+      <button type="button" class="ghost flags-close" id="flagsClose">סגירה</button>
+    </div>
+  </dialog>
+
+  <dialog class="dlg" id="flagDlg" aria-labelledby="flagTitle" aria-describedby="flagText">
+    <div class="dlg-body">
+      <h2 id="flagTitle"></h2>
+      <p class="warn" id="flagText"></p>
+      <div class="dlg-actions">
+        <button type="button" class="submit" id="flagContinue">הבנתי, המשך להזמנה</button>
+        <button type="button" class="ghost" id="flagClose"></button>
+      </div>
+    </div>
   </dialog>
 
   <dialog class="dlg" id="termsDlg" aria-labelledby="termsTitle">
@@ -570,7 +630,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const S = {
-      cfg: null, busy: [], minStart: 0, closed: false, busyLoading: false,
+      cfg: null, busy: [], minStart: 0, closed: false, busyLoading: false, checking: false, flags: [], editApt: '',
       seq: 0, mseq: 0, months: {}, viewYm: '', saving: false,
     };
     const BOOKABLE = new Set(['free', 'partial']);
@@ -659,7 +719,7 @@
     /** אותו חישוב כמו price_ בשרת – להצגת הערכה בטופס. */
     function estimate(minutes, cleaning) {
       const p = S.cfg.pricing;
-      let total = p.BASE;
+      let total = minutes <= 60 ? p.ONE_HOUR : p.BASE;
       if (cleaning) total += p.CLEANING;
       return { total };
     }
@@ -711,6 +771,8 @@
       $('phone').value = store.get('phone');
       $('email').value = store.get('email');
       $('emailOpt').hidden = !!cfg.emailRequired;
+      if (cfg.admin) { $('flagsOpen').hidden = false; runFlags('getApartmentFlags'); }
+      $('priceNote').textContent = `💰 שעה אחת: ${nis(cfg.pricing.ONE_HOUR)} · יותר משעה: ${nis(cfg.pricing.BASE)}`;
       const cleanFee = nis(cfg.pricing.CLEANING);
       $('cleaningLabel').textContent = `אני רוצה ניקיון על ידי המנקה (תוספת ${cleanFee})`;
       $('cleaningNote').textContent = `⚠️ תוספת ${cleanFee} לתשלום. ${cfg.cleaningNote || ''}`;
@@ -980,7 +1042,7 @@
     }
 
     function updateSubmit() {
-      $('submit').disabled = S.busyLoading || $('start').disabled || !$('end').value;
+      $('submit').disabled = S.busyLoading || S.checking || $('start').disabled || !$('end').value;
     }
 
     // ---------- טופס, תקנון ותשלום ----------
@@ -1015,9 +1077,42 @@
       };
     }
 
-    $('form').addEventListener('submit', (ev) => {
+    $('form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      if (S.checking) return;
       hideMsg();
+      const f = readForm();
+      if (!f) return;
+      // אזהרה או חסימה לדירה – חלון קופץ לפני התקנון
+      S.checking = true;
+      updateSubmit();
+      $('submit').textContent = 'בודק…';
+      let c;
+      try {
+        c = await api('checkApartment', f.apartment);
+      } catch (e) {
+        showMsg('err', 'הבדיקה נכשלה. נסו שוב.');
+        return;
+      } finally {
+        S.checking = false;
+        $('submit').textContent = 'להזמנת החדר';
+        updateSubmit();
+      }
+      if (c.status) openFlagDlg(c); else openTerms();
+    });
+
+    function openFlagDlg(c) {
+      const blocked = c.status === 'block';
+      $('flagTitle').textContent = blocked ? '⛔ לא ניתן להזמין' : '⚠️ שים לב';
+      $('flagText').textContent = c.message;
+      $('flagContinue').hidden = blocked;
+      $('flagClose').textContent = blocked ? 'סגירה' : 'ביטול';
+      openDlg($('flagDlg'));
+    }
+    $('flagClose').addEventListener('click', () => closeDlg($('flagDlg')));
+    $('flagContinue').addEventListener('click', () => { closeDlg($('flagDlg')); openTerms(); });
+
+    function openTerms() {
       const f = readForm();
       if (!f) return;
       $('termsSummary').textContent =
@@ -1027,7 +1122,7 @@
       $('declare').checked = false;
       $('confirmBook').disabled = true;
       openDlg($('termsDlg'));
-    });
+    }
 
     // אפשר לסמן "קראתי את התקנון" רק אחרי פתיחת קישור המסמך
     $('termsLink').addEventListener('click', () => {
@@ -1134,6 +1229,82 @@
         fail('הבדיקה נכשלה. נסו שוב.');
       }
       $('adminOk').disabled = false;
+    });
+
+    /** קורא לפונקציית אזהרות/חסימות בשרת ומציג את הרשימה המעודכנת. מחזיר true בהצלחה. */
+    async function runFlags(fn, ...args) {
+      $('flagMsg').hidden = true;
+      $('flagsPanel').querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      let r;
+      try {
+        r = await api(fn, adminCode, ...args);
+      } catch (e) {
+        r = { ok: false, message: 'הפעולה נכשלה. נסו שוב.' };
+      }
+      if (r.ok) renderFlags(r.flags);
+      else { $('flagMsg').textContent = r.message; $('flagMsg').hidden = false; }
+      $('flagsPanel').querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      return r.ok;
+    }
+
+    function renderFlags(flags) {
+      S.flags = flags;
+      const blocks = flags.filter((x) => x.type === 'block').length;
+      $('flagsOpen').textContent = '🔑 ניהול אזהרות וחסימות' + (flags.length ? ` (${flags.length})` : '');
+      $('flagsSummary').textContent = `⚠️ אזהרות: ${flags.length - blocks} · ⛔ חסימות: ${blocks}`;
+      const ul = $('flagList');
+      ul.innerHTML = '';
+      if (!flags.length) ul.append(el('li', 'empty', 'אין אזהרות או חסימות.'));
+      flags.forEach((x) => {
+        const li = el('li', x.apartment === S.editApt ? 'editing' : ''), info = el('div', 'info');
+        info.append(el('b', null, `דירה ${x.apartment} · ${x.type === 'block' ? '⛔ חסימה' : '⚠️ אזהרה'}`));
+        info.append(el('div', null, x.reason || 'ללא סיבה'));
+        info.append(el('small', null, 'עודכן: ' + x.date.split('-').reverse().join('/')));
+        const btn = (text, onClick) => {
+          const b = el('button', 'ghost', text);
+          b.type = 'button';
+          b.setAttribute('aria-label', `${text} – דירה ${x.apartment}`);
+          b.addEventListener('click', onClick);
+          return b;
+        };
+        li.append(info, btn('עריכה', () => editFlag(x)), btn('הסרה', async () => {
+          if (!confirm(`להסיר את הרישום של דירה ${x.apartment}?`)) return;
+          if (await runFlags('removeApartmentFlag', x.apartment) && S.editApt === x.apartment) editFlag(null);
+        }));
+        ul.append(li);
+      });
+    }
+
+    /** ממלא את הטופס ברישום קיים לעריכה; null = חזרה למצב הוספה. */
+    function editFlag(x) {
+      S.editApt = x ? x.apartment : '';
+      $('flagForm').reset();
+      if (x) { $('flagApt').value = x.apartment; $('flagType').value = x.type; $('flagReason').value = x.reason; }
+      $('flagApt').disabled = !!x;
+      $('flagReasonOpt').hidden = $('flagType').value !== 'block';
+      $('flagFormTitle').textContent = x ? `עריכת דירה ${x.apartment}` : 'הוספת דירה';
+      $('flagSave').textContent = x ? 'שמירת השינויים' : 'הוספה';
+      $('flagEditCancel').hidden = !x;
+      $('flagMsg').hidden = true;
+      renderFlags(S.flags);
+      if (x) { $('flagForm').scrollIntoView({ block: 'nearest' }); $('flagReason').focus(); }
+    }
+
+    $('flagsOpen').addEventListener('click', () => {
+      editFlag(null);
+      openDlg($('flagsPanel'));
+      runFlags('getApartmentFlags'); // רשימה עדכנית, גם אם מנהל אחר שינה אותה
+    });
+    $('flagsClose').addEventListener('click', () => closeDlg($('flagsPanel')));
+    $('flagEditCancel').addEventListener('click', () => editFlag(null));
+    $('flagType').addEventListener('change', () => { $('flagReasonOpt').hidden = $('flagType').value !== 'block'; });
+    $('flagForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const flag = { apartment: $('flagApt').value, type: $('flagType').value, reason: $('flagReason').value };
+      const apt = normApartment(flag.apartment);
+      if (!S.editApt && S.flags.some((x) => x.apartment === apt) &&
+          !confirm(`לדירה ${apt} כבר יש רישום. להחליף אותו?`)) return;
+      if (await runFlags('setApartmentFlag', flag)) editFlag(null);
     });
 
     // ---------- ניווט ----------
